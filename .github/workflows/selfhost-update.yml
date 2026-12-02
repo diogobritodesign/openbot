@@ -1,0 +1,133 @@
+name: Atualizar OpenBot (self-hosted)
+
+# 1 clique: Actions → "Atualizar OpenBot (self-hosted)" → Run workflow.
+#  - versao vazia  = última release oficial
+#  - versao v0.81.0 = instala/volta para essa versão (rollback)
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Tag do OpenBot (ex.: v0.82.0). Vazio = última release."
+        required: false
+        default: ""
+      pular_worker:
+        description: "Não publicar o serviço de contas (só VPS)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 12 * * *" # checa diariamente; só avisa (abre issue), não instala sozinho
+
+permissions:
+  contents: write
+  packages: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: selfhost-update
+  cancel-in-progress: false
+
+jobs:
+  resolver:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+      instalada: ${{ steps.r.outputs.instalada }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: selfhost }
+      - id: r
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="${{ inputs.versao }}"
+          [ -z "$tag" ] && tag=$(gh api repos/nightly-labs/openbot/releases/latest --jq .tag_name)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "instalada=$(cat selfhost/VERSION 2>/dev/null || echo none)" >> "$GITHUB_OUTPUT"
+          echo "Alvo: $tag — instalada: $(cat selfhost/VERSION 2>/dev/null || echo none)"
+
+  avisar:
+    needs: resolver
+    if: github.event_name == 'schedule' && needs.resolver.outputs.tag != needs.resolver.outputs.instalada
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: |
+          t="OpenBot ${{ needs.resolver.outputs.tag }} disponível"
+          gh issue list -R ${{ github.repository }} --search "$t in:title" --json number --jq '.[0].number' | grep -q . && exit 0
+          gh issue create -R ${{ github.repository }} --title "$t" \
+            --body "Instalada: ${{ needs.resolver.outputs.instalada }}. Para atualizar: Actions → Atualizar OpenBot (self-hosted) → Run workflow."
+
+  atualizar:
+    needs: resolver
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.resolver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: selfhost, fetch-depth: 0 }
+
+      - name: Juntar versão oficial com minhas configs
+        run: |
+          git config user.name "selfhost-bot"
+          git config user.email "selfhost-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/nightly-labs/openbot.git
+          git fetch --no-tags upstream "refs/tags/$TAG:refs/tags/$TAG"
+          # Branch de deploy = tag oficial + pasta selfhost/ + este workflow (nada mais muda)
+          git checkout -B deploy "$TAG"
+          git checkout selfhost -- selfhost .github/workflows/selfhost-update.yml
+          echo "$TAG" > selfhost/VERSION
+          git add -A && git commit -qm "selfhost: $TAG"
+          if ! git diff --quiet "$TAG" HEAD -- . ':!selfhost' ':!.github/workflows/selfhost-update.yml'; then
+            echo "::error::Conflito inesperado fora de selfhost/"; exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+      - name: Instalar dependências
+        run: bun install --frozen-lockfile
+
+      - name: Publicar serviço de contas (Cloudflare Worker)
+        if: ${{ !inputs.pular_worker }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EMAIL_SMTP_PASSWORD: ${{ secrets.EMAIL_SMTP_PASSWORD }}
+          SKILLS_ADMIN_TOKEN: ${{ secrets.SKILLS_ADMIN_TOKEN }}
+          SITE_REPORT_HASH_SECRET: ${{ secrets.SITE_REPORT_HASH_SECRET }}
+          REMOTE_TICKET_PRIVATE_JWK: ${{ secrets.REMOTE_TICKET_PRIVATE_JWK }}
+          REMOTE_TICKET_PUBLIC_JWKS: ${{ secrets.REMOTE_TICKET_PUBLIC_JWKS }}
+          REMOTE_AUTH_WEBHOOK_SECRET: ${{ secrets.REMOTE_AUTH_WEBHOOK_SECRET }}
+        run: bash selfhost/deploy-worker.sh
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}" }
+      - name: Imagens Signal + TURN
+        run: |
+          v="${TAG#v}"; o=ghcr.io/${{ github.repository_owner }}
+          docker buildx build --push -f remote/api/Dockerfile --build-arg OPENBOT_SOURCE_COMMIT=$(git rev-parse "$TAG") \
+            -t $o/openbot-signal:$v -t $o/openbot-signal:latest .
+          docker buildx build --push -f remote/coturn/Dockerfile -t $o/openbot-coturn:$v -t $o/openbot-coturn:latest .
+
+      - name: Atualizar VPS (Coolify)
+        env:
+          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_SERVICE_UUID: ${{ secrets.COOLIFY_SERVICE_UUID }}
+        run: node selfhost/coolify-update.mjs "${TAG#v}"
+
+      - name: Registrar versão instalada
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          git push -f origin deploy
+          git checkout selfhost
+          echo "$TAG" > selfhost/VERSION
+          git add selfhost/VERSION
+          git commit -qm "selfhost: instalada $TAG" || true
+          git push origin selfhost
+          git tag -f "instalado-$TAG" deploy && git push -f origin "instalado-$TAG"
+          # desliga workflows oficiais que chegam com a versão nova (rodam só no repo deles)
+          for id in $(gh api repos/${{ github.repository }}/actions/workflows --paginate --jq '.workflows[] | select(.path != ".github/workflows/selfhost-update.yml" and .state == "active") | .id'); do
+            gh api -X PUT repos/${{ github.repository }}/actions/workflows/$id/disable || true
+          done
+          echo "### ✅ OpenBot $TAG instalado" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,106 @@
+# Stack self-hosted do OpenBot para o Coolify.
+# A versão inteira é controlada por OPENBOT_VERSION (ex.: 0.82.0) — o workflow "Atualizar OpenBot" muda ela.
+services:
+  openbot:
+    image: ghcr.io/nightly-labs/openbot:${OPENBOT_VERSION}
+    restart: unless-stopped
+    environment:
+      - OPENBOT_AUTH_API_URL=https://${API_DOMAIN}
+      - OPENBOT_REMOTE_SIGNAL_URL=wss://${SIGNAL_DOMAIN}/v1/signal
+    security_opt:
+      - seccomp=./seccomp.json
+      - no-new-privileges:true
+    shm_size: 1g
+    stop_grace_period: 60s
+    volumes:
+      - openbot-selfhost-data:/data
+      - type: bind
+        source: ./seccomp.json
+        target: /etc/openbot-seccomp.json
+        read_only: true
+
+  signal:
+    image: ghcr.io/diogobritodesign/openbot-signal:${OPENBOT_VERSION}
+    restart: unless-stopped
+    environment:
+      - SERVICE_FQDN_SIGNAL_8081=https://${SIGNAL_DOMAIN}
+      - REMOTE_TLS_DISABLED=true
+      - REMOTE_TRUST_PROXY=true
+      - REMOTE_SIGNAL_HOST=0.0.0.0
+      - REMOTE_SIGNAL_PORT=8081
+      - REMOTE_HEALTH_HOST=0.0.0.0
+      - REMOTE_HEALTH_PORT=8080
+      - REMOTE_TICKET_JWKS_URL=https://${API_DOMAIN}/.well-known/jwks.json
+      - REMOTE_CONTROL_PLANE_URL=https://${API_DOMAIN}
+      - REMOTE_SESSION_SECRET=${REMOTE_SESSION_SECRET}
+      - REMOTE_AUTH_WEBHOOK_SECRET=${REMOTE_AUTH_WEBHOOK_SECRET}
+      - REMOTE_METRICS_TOKEN=${REMOTE_METRICS_TOKEN}
+      - TURN_SHARED_SECRET=${TURN_SHARED_SECRET}
+      - TURN_HOST=${TURN_DOMAIN}
+      - TURN_PORT=3478
+      - TURN_TLS_PORT=5349
+      - REMOTE_MAX_CONNECTIONS_PER_USER=32
+      - REMOTE_MAX_CONNECTIONS_PER_IP=32
+      - REMOTE_MAX_MESSAGES_PER_MINUTE=600
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  acme:
+    image: goacme/lego:v5.3.1
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        args="--path /acme --email $$ACME_EMAIL --accept-tos --dns cloudflare --domains $$TURN_DOMAIN"
+        [ -f /acme/certificates/$$TURN_DOMAIN.crt ] || /lego run $$args
+        while true; do
+          chgrp 2000 /acme/certificates /acme/certificates/$$TURN_DOMAIN.crt /acme/certificates/$$TURN_DOMAIN.key
+          chmod 0550 /acme/certificates
+          chmod 0440 /acme/certificates/$$TURN_DOMAIN.crt /acme/certificates/$$TURN_DOMAIN.key
+          sleep 43200
+          /lego run $$args --renew-days 30 || true
+        done
+    environment:
+      - ACME_EMAIL=${ACME_EMAIL}
+      - TURN_DOMAIN=${TURN_DOMAIN}
+      - CF_DNS_API_TOKEN=${CLOUDFLARE_DNS_API_TOKEN}
+    volumes:
+      - openbot-acme:/acme
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /acme/certificates/$${TURN_DOMAIN}.crt"]
+      interval: 10s
+      timeout: 3s
+      retries: 60
+
+  coturn:
+    image: ghcr.io/diogobritodesign/openbot-coturn:${OPENBOT_VERSION}
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      acme:
+        condition: service_healthy
+    environment:
+      - TURN_PUBLIC_IP=${TURN_PUBLIC_IP}
+      - TURN_REALM=${TURN_DOMAIN}
+      - TURN_MIN_PORT=49152
+      - TURN_MAX_PORT=65535
+      - TURN_SHARED_SECRET=${TURN_SHARED_SECRET}
+      - TURN_TLS_CERT_PATH=/acme/certificates/${TURN_DOMAIN}.crt
+      - TURN_TLS_KEY_PATH=/acme/certificates/${TURN_DOMAIN}.key
+    group_add:
+      - "2000"
+    volumes:
+      - openbot-acme:/acme:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  openbot-selfhost-data:
+  openbot-acme:

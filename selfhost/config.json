@@ -1,0 +1,17 @@
+{
+  "apiDomain": "openbot-api.diogobrito.com.br",
+  "signalDomain": "openbot-signal.diogobrito.com.br",
+  "turnDomain": "openbot-turn.diogobrito.com.br",
+  "ticketKeyId": "selfhost-1",
+  "d1": {
+    "DB": "69685205-2084-4aca-a733-9e0061328341",
+    "BILLING_DB": "3b891482-d9d2-4e5e-9cb5-3e1869579128"
+  },
+  "smtp": {
+    "host": "smtp.resend.com",
+    "port": 465,
+    "username": "resend",
+    "from": "login@mail.diogobrito.com.br"
+  },
+  "extraVars": {}
+}
