@@ -20,7 +20,10 @@ services:
         read_only: true
 
   signal:
-    image: ghcr.io/diogobritodesign/openbot-signal:${OPENBOT_VERSION}
+    image: openbot-signal:${OPENBOT_VERSION}
+    build:
+      context: https://github.com/nightly-labs/openbot.git#v${OPENBOT_VERSION}
+      dockerfile: remote/api/Dockerfile
     restart: unless-stopped
     environment:
       - SERVICE_FQDN_SIGNAL_8081=https://${SIGNAL_DOMAIN}
@@ -77,7 +80,10 @@ services:
       retries: 60
 
   coturn:
-    image: ghcr.io/diogobritodesign/openbot-coturn:${OPENBOT_VERSION}
+    image: openbot-coturn:${OPENBOT_VERSION}
+    build:
+      context: https://github.com/nightly-labs/openbot.git#v${OPENBOT_VERSION}
+      dockerfile: remote/coturn/Dockerfile
     restart: unless-stopped
     network_mode: host
     depends_on:

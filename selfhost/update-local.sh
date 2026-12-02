@@ -22,10 +22,6 @@ export EMAIL_SMTP_PASSWORD=$(cat ~/.resend_openbot_key)
 eval "$(node -e 'const s=require(process.env.HOME+"/.openbot-selfhost/secrets.json");for(const k of ["SKILLS_ADMIN_TOKEN","SITE_REPORT_HASH_SECRET","REMOTE_TICKET_PRIVATE_JWK","REMOTE_TICKET_PUBLIC_JWKS","REMOTE_AUTH_WEBHOOK_SECRET"])console.log(`export ${k}=${JSON.stringify(s[k])}`)')"
 [ "${SKIP_WORKER:-0}" = 1 ] || bash selfhost/deploy-worker.sh
 
-o=ghcr.io/diogobritodesign
-docker build -q -f remote/coturn/Dockerfile -t $o/openbot-coturn:$V . && docker push -q $o/openbot-coturn:$V
-docker build -q -f remote/api/Dockerfile --build-arg OPENBOT_SOURCE_COMMIT=$(git rev-parse HEAD) -t $o/openbot-signal:$V . && docker push -q $o/openbot-signal:$V
-
 COOLIFY_URL=http://187.127.1.230:8000 COOLIFY_TOKEN=$(cat ~/.coolify_token) COOLIFY_SERVICE_UUID=ap4jnrctoap816pgmszkzdi2 \
   node selfhost/coolify-update.mjs "$V"
 echo ">> OpenBot $TAG instalado"
