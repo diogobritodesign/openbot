@@ -20,7 +20,6 @@ services:
         read_only: true
 
   signal:
-    image: openbot-signal:${OPENBOT_VERSION}
     build:
       context: https://github.com/nightly-labs/openbot.git#v${OPENBOT_VERSION}
       dockerfile: remote/api/Dockerfile
@@ -58,7 +57,7 @@ services:
     command:
       - |
         set -eu
-        args="--path /acme --email $$ACME_EMAIL --accept-tos --dns cloudflare --domains $$TURN_DOMAIN"
+        args="--path /acme --email $$ACME_EMAIL --accept-tos --dns cloudflare --dns.resolvers 1.1.1.1:53 --domains $$TURN_DOMAIN"
         [ -f /acme/certificates/$$TURN_DOMAIN.crt ] || /lego run $$args
         while true; do
           chgrp 2000 /acme/certificates /acme/certificates/$$TURN_DOMAIN.crt /acme/certificates/$$TURN_DOMAIN.key
@@ -71,6 +70,7 @@ services:
       - ACME_EMAIL=${ACME_EMAIL}
       - TURN_DOMAIN=${TURN_DOMAIN}
       - CF_DNS_API_TOKEN=${CLOUDFLARE_DNS_API_TOKEN}
+      - CLOUDFLARE_DNS_API_TOKEN=${CLOUDFLARE_DNS_API_TOKEN}
     volumes:
       - openbot-acme:/acme
     healthcheck:
@@ -80,15 +80,13 @@ services:
       retries: 60
 
   coturn:
-    image: openbot-coturn:${OPENBOT_VERSION}
     build:
       context: https://github.com/nightly-labs/openbot.git#v${OPENBOT_VERSION}
       dockerfile: remote/coturn/Dockerfile
     restart: unless-stopped
     network_mode: host
     depends_on:
-      acme:
-        condition: service_healthy
+      - acme
     environment:
       - TURN_PUBLIC_IP=${TURN_PUBLIC_IP}
       - TURN_REALM=${TURN_DOMAIN}
