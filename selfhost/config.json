@@ -8,10 +8,10 @@
     "BILLING_DB": "3b891482-d9d2-4e5e-9cb5-3e1869579128"
   },
   "smtp": {
-    "host": "smtp.resend.com",
+    "host": "smtp.gmail.com",
     "port": 465,
-    "username": "resend",
-    "from": "login@mail.diogobrito.com.br"
+    "username": "(segredo EMAIL_SMTP_USERNAME)",
+    "from": "(segredo EMAIL_FROM)"
   },
   "extraVars": {}
 }

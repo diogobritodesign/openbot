@@ -50,8 +50,9 @@ for (const k of drop) delete v[k];
 Object.assign(v, {
   EMAIL_SMTP_HOST: cfg.smtp.host,
   EMAIL_SMTP_PORT: String(cfg.smtp.port),
-  EMAIL_SMTP_USERNAME: cfg.smtp.username,
-  EMAIL_FROM: cfg.smtp.from,
+  // usuário/remetente vêm de segredos para não expor o e-mail no repositório público
+  EMAIL_SMTP_USERNAME: process.env.EMAIL_SMTP_USERNAME || cfg.smtp.username,
+  EMAIL_FROM: process.env.EMAIL_FROM || cfg.smtp.from,
   EMAIL_REPLY_TO: "",
   EMAIL_LICENSE_FROM: "",
   EMAIL_LICENSE_REPLY_TO: "",
