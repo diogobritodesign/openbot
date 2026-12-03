@@ -26,6 +26,7 @@ function stripJsonc(src) {
 const w = JSON.parse(stripJsonc(readFileSync(file, "utf8")));
 const api = cfg.apiDomain, signal = cfg.signalDomain;
 
+w.main = "src/selfhost-gate.ts"; // trava: só e-mails permitidos
 w.routes = [{ pattern: api, custom_domain: true }];
 delete w.services;          // email relay / media gateway: são só da plataforma oficial
 delete w.send_email;

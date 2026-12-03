@@ -4,11 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node selfhost/patch-wrangler.mjs
+cp selfhost/gate.ts apps/auth-api/src/selfhost-gate.ts
 mkdir -p apps/auth-api/src/vendor/laser-flow
 cd apps/auth-api
 W=../../node_modules/.bin/wrangler
 node -e '
-const k=["EMAIL_SMTP_PASSWORD","SKILLS_ADMIN_TOKEN","SITE_REPORT_HASH_SECRET","REMOTE_TICKET_PRIVATE_JWK","REMOTE_TICKET_PUBLIC_JWKS","REMOTE_AUTH_WEBHOOK_SECRET"];
+const k=["EMAIL_SMTP_PASSWORD","SKILLS_ADMIN_TOKEN","SITE_REPORT_HASH_SECRET","REMOTE_TICKET_PRIVATE_JWK","REMOTE_TICKET_PUBLIC_JWKS","REMOTE_AUTH_WEBHOOK_SECRET","ALLOWED_EMAILS"];
 const o={};for(const n of k){if(!process.env[n])throw new Error(n+" faltando");o[n]=process.env[n]}
 require("fs").writeFileSync("/tmp/worker-secrets.json",JSON.stringify(o));'
 $W d1 migrations apply DB --remote
